@@ -100,6 +100,8 @@ public:
     // forming the grid, so no tab moves out from under the pointer.
     void set_pinned_tabs_in_rows(bool);
     void set_vertical_tabs_position(WebView::VerticalTabsPosition);
+    // Below the page, horizontal tabs hang from the top of the strip, toward the page.
+    void set_below_page(bool);
     void refresh_tab_layout();
     void did_replace_tab(Tab const& old_tab, Tab& new_tab);
     // After a tab is closed with a click, the tabs keep their width until the pointer leaves the tab bar, so the next
@@ -249,6 +251,7 @@ private:
     TabLayout m_tab_layout { TabLayout::Horizontal };
     bool m_pinned_tabs_in_rows { false };
     WebView::VerticalTabsPosition m_vertical_tabs_position { WebView::VerticalTabsPosition::Left };
+    bool m_below_page { false };
     int m_available_width { 0 };
     // NB: While locked, the unpinned tabs keep the share of the strip that they had (see horizontal_tab_share()).
     Optional<int> m_locked_tab_width;
@@ -379,6 +382,7 @@ public:
     int vertical_tabs_toggle_open_tab_width() const;
     int vertical_tabs_toggle_collapsed_tab_width() const;
     void set_vertical_tabs_position(WebView::VerticalTabsPosition);
+    void set_horizontal_tabs_position(WebView::HorizontalTabsPosition);
     bool can_expand_vertical_tabs_on_hover() const;
     void update_tab_button_visibility();
     void update_tab_layout();
@@ -414,6 +418,7 @@ private:
     bool vertical_tabs_hold_window_controls() const;
     int sidebar_ladybird_button_inset(bool after_window_controls) const;
     bool toolbar_is_in_sidebar() const;
+    bool tabs_are_below_page() const;
     int vertical_tabs_header_spacing() const;
     int minimum_vertical_tabs_expanded_width() const;
 
@@ -457,6 +462,7 @@ private:
     int vertical_tabs_tab_width() const;
     void update_vertical_tabs_button_layout();
     void update_tab_chrome_visibility();
+    void update_appkit_window_controls_host();
     void recreate_icons();
     void update_vertical_tabs_toggle_icon();
     void update_vertical_tabs_toggle_text();
@@ -526,6 +532,7 @@ private:
     bool m_vertical_tabs_toggle_shows_expanded { true };
     bool m_vertical_tabs_expand_on_hover { false };
     WebView::VerticalTabsPosition m_vertical_tabs_position { WebView::VerticalTabsPosition::Left };
+    WebView::HorizontalTabsPosition m_horizontal_tabs_position { WebView::HorizontalTabsPosition::Top };
     bool m_vertical_tabs_hover_expanded { false };
     qreal m_vertical_tabs_hover_expand_progress { 0.0 };
     // Opening or closing the sidebar animates its width, from the width it had to the one it will have. The page keeps

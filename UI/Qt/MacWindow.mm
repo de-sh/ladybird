@@ -144,6 +144,112 @@
 
 @end
 
+// The traffic lights of a window, in a view of their own rather than in the title bar.
+@interface LadybirdWindowControlsView : NSView
+- (instancetype)initWithWindow:(NSWindow*)window;
+- (void)placeInRect:(NSRect)rect;
+@end
+
+@implementation LadybirdWindowControlsView
+{
+    BOOL m_mouse_is_in_group;
+    NSArray<NSButton*>* m_title_bar_buttons;
+}
+
+- (instancetype)initWithWindow:(NSWindow*)window
+{
+    self = [super initWithFrame:NSZeroRect];
+    if (!self)
+        return nil;
+
+    // NB: Qt shows the title bar's buttons again as it updates them, such as when the window is shown. While this view is
+    //     in the window, it hides them again.
+    m_title_bar_buttons = [@[ [window standardWindowButton:NSWindowCloseButton], [window standardWindowButton:NSWindowMiniaturizeButton], [window standardWindowButton:NSWindowZoomButton] ] retain];
+    for (NSButton* button in m_title_bar_buttons)
+        [button addObserver:self forKeyPath:@"hidden" options:0 context:nil];
+
+    // NB: The buttons are as far apart as those in the title bar.
+    auto* close_button = [window standardWindowButton:NSWindowCloseButton];
+    auto* minimize_button = [window standardWindowButton:NSWindowMiniaturizeButton];
+    CGFloat step = close_button && minimize_button ? minimize_button.frame.origin.x - close_button.frame.origin.x : 20;
+    constexpr NSWindowButton button_types[] = { NSWindowCloseButton, NSWindowMiniaturizeButton, NSWindowZoomButton };
+    for (size_t i = 0; i < std::size(button_types); ++i) {
+        // NB: The buttons have the actions of those in the title bar, which are sent to their window.
+        auto* button = [NSWindow standardWindowButton:button_types[i] forStyleMask:window.styleMask];
+        button.target = window;
+        [button setFrameOrigin:NSMakePoint(i * step, 0)];
+        [self addSubview:button];
+    }
+
+    auto options = NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways | NSTrackingInVisibleRect;
+    [self addTrackingArea:[[[NSTrackingArea alloc] initWithRect:NSZeroRect options:options owner:self userInfo:nil] autorelease]];
+    // NB: The buttons are gray while their window is not the key window.
+    for (NSNotificationName name in @[ NSWindowDidBecomeKeyNotification, NSWindowDidResignKeyNotification, NSWindowDidBecomeMainNotification, NSWindowDidResignMainNotification ])
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(windowStateDidChange:) name:name object:window];
+    return self;
+}
+
+- (void)dealloc
+{
+    [NSNotificationCenter.defaultCenter removeObserver:self];
+    for (NSButton* button in m_title_bar_buttons)
+        [button removeObserver:self forKeyPath:@"hidden"];
+    [m_title_bar_buttons release];
+    [super dealloc];
+}
+
+- (void)observeValueForKeyPath:(NSString*)key_path ofObject:(id)object change:(NSDictionary*)change context:(void*)context
+{
+    auto* button = static_cast<NSButton*>(object);
+    if (self.superview && !button.hidden)
+        button.hidden = YES;
+}
+
+- (void)viewDidMoveToSuperview
+{
+    for (NSButton* button in m_title_bar_buttons)
+        button.hidden = self.superview != nil;
+}
+
+// NB: The view is only as large as its buttons, so the pointer is in their group only while it is over them.
+- (void)placeInRect:(NSRect)rect
+{
+    auto size = NSMakeSize(NSMaxX(self.subviews.lastObject.frame), self.subviews.firstObject.frame.size.height);
+    self.frame = NSMakeRect(rect.origin.x, rect.origin.y + round((rect.size.height - size.height) / 2), size.width, size.height);
+}
+
+- (void)redrawButtons
+{
+    for (NSView* button in self.subviews)
+        [button setNeedsDisplay:YES];
+}
+
+- (void)windowStateDidChange:(NSNotification*)notification
+{
+    [self redrawButtons];
+}
+
+- (void)mouseEntered:(NSEvent*)event
+{
+    m_mouse_is_in_group = YES;
+    [self redrawButtons];
+}
+
+- (void)mouseExited:(NSEvent*)event
+{
+    m_mouse_is_in_group = NO;
+    [self redrawButtons];
+}
+
+// NB: The buttons show their symbols while the pointer is over any of them. To know that, they ask their superview, as
+//     they do the title bar.
+- (BOOL)_mouseInGroup:(NSButton*)button
+{
+    return m_mouse_is_in_group;
+}
+
+@end
+
 @interface LadybirdShadowView : NSView
 @end
 
@@ -727,6 +833,38 @@ void reapply_appkit_window_control_offsets(QWidget& widget)
 
     LadybirdWindowControlOffsetObserver* observer = objc_getAssociatedObject(view.window, &s_window_control_offset_observer_key);
     [observer applyWindowControlOffsets];
+}
+
+static char s_window_controls_view_key;
+
+void set_appkit_window_controls_host(QWidget& window, QWidget* host)
+{
+    auto* content_view = reinterpret_cast<NSView*>(window.window()->internalWinId());
+    if (!content_view || !content_view.window)
+        return;
+    auto* appkit_window = content_view.window;
+
+    LadybirdWindowControlsView* controls_view = objc_getAssociatedObject(appkit_window, &s_window_controls_view_key);
+    if (!host && !controls_view)
+        return;
+    if (!host) {
+        [controls_view removeFromSuperview];
+        objc_setAssociatedObject(appkit_window, &s_window_controls_view_key, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        return;
+    }
+
+    if (!controls_view) {
+        controls_view = [[LadybirdWindowControlsView alloc] initWithWindow:appkit_window];
+        objc_setAssociatedObject(appkit_window, &s_window_controls_view_key, controls_view, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [controls_view release];
+    }
+    // NB: The view is the topmost one in the window, above the native views of the chrome.
+    if (controls_view.superview != content_view || content_view.subviews.lastObject != controls_view)
+        [content_view addSubview:controls_view positioned:NSWindowAbove relativeTo:nil];
+
+    auto rect = QRect(host->mapTo(window.window(), QPoint()), host->size());
+    auto y = content_view.isFlipped ? rect.y() : content_view.bounds.size.height - rect.y() - rect.height();
+    [controls_view placeInRect:NSMakeRect(rect.x(), y, rect.width(), rect.height())];
 }
 
 bool start_appkit_window_drag(QWidget& widget)

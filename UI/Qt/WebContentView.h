@@ -152,7 +152,8 @@ public:
     void push_viewport_size();
     void set_device_pixel_ratio(double);
     void set_vertical_tab_overlay_insets(int left, int right);
-    void set_bookmarks_bar_overlay_height(int);
+    // The hover-expanded bookmarks bar covers this much of the page's top, or of its bottom.
+    void set_bookmarks_bar_overlay_height(int, bool at_bottom);
     // How much the page is dimmed under a page dialog, from 0 to 1, where the page is presented above anything Qt paints
     // over it.
     void set_page_dim(qreal);
@@ -516,6 +517,7 @@ private:
     int m_vertical_tab_overlay_left { 0 };
     int m_vertical_tab_overlay_right { 0 };
     int m_bookmarks_bar_overlay_height { 0 };
+    bool m_bookmarks_bar_overlay_at_bottom { false };
 #endif
 };
 

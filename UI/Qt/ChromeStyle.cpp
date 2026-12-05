@@ -313,6 +313,15 @@ QWidget#LadybirdToolbarContainer[verticalTabs="true"] {{
     border-bottom-color: transparent;
 }}
 
+QWidget#LadybirdToolbarContainer[belowPage="true"] {{
+    border-bottom: 0;
+    border-top: 1px solid {3};
+}}
+
+QWidget#LadybirdToolbarContainer[belowPage="true"][bookmarksBarBelow="true"] {{
+    border-top-color: transparent;
+}}
+
 QWidget#LadybirdToolbarContainer[inSidebar="true"] {{
     background: transparent;
     border-bottom: 0;
@@ -673,6 +682,11 @@ QToolBar#LadybirdBookmarksBar {{
     border-bottom: 1px solid {5};
     padding: 2px 8px 4px 8px;
     spacing: 2px;
+}}
+
+QToolBar#LadybirdBookmarksBar[belowPage="true"] {{
+    border-bottom: 0;
+    border-top: 1px solid {5};
 }}
 
 QToolBar#LadybirdBookmarksBar QToolButton {{

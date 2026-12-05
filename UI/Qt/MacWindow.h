@@ -44,6 +44,9 @@ void offset_appkit_window_controls(QWidget&, int x_offset, int y_offset);
 // AppKit puts the window controls back in their default place when the window title changes; this moves them back
 // to their offset right away, before the next frame is drawn.
 void reapply_appkit_window_control_offsets(QWidget&);
+// With a host, the traffic lights show over the host's place in its window, in place of the ones in the title bar. Call
+// this again as the host moves. Without a host, the traffic lights are back in the title bar.
+void set_appkit_window_controls_host(QWidget& window, QWidget* host);
 void install_appkit_event_capture();
 // Popups, such as popovers and menus, move along with the window they hang from, and cannot be moved on their own.
 void install_appkit_popup_attachment();

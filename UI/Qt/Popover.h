@@ -154,7 +154,8 @@ enum class PopoverAlignment : u8 {
     Leading,
     Trailing,
 };
-// The popover hangs from the anchor's rect, or from the given part of it where the anchor draws less than all of it.
+// The popover hangs from the anchor's rect, or from the given part of it where the anchor draws less than all of it. It
+// stands on it instead in the bottom half of the window.
 void move_popover_below(Popover&, QWidget& anchor, PopoverAlignment = PopoverAlignment::Trailing, Optional<QRect> anchor_rect = {});
 // The popover stands on the anchor, for an anchor near the bottom of the window.
 void move_popover_above(Popover&, QWidget& anchor, PopoverAlignment = PopoverAlignment::Leading);

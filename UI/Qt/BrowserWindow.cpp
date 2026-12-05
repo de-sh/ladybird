@@ -594,6 +594,7 @@ void BrowserWindow::initialize_ladybird_menu()
 
 enum class TabLayoutChoice : u8 {
     AlongTheTop,
+    AlongTheBottom,
     DownTheLeftSide,
     DownTheRightSide,
     InTheSidebar,
@@ -602,7 +603,7 @@ enum class TabLayoutChoice : u8 {
 static TabLayoutChoice tab_layout_choice(WebView::TabSettings const& tab_settings)
 {
     if (!tab_settings.vertical_tabs_enabled)
-        return TabLayoutChoice::AlongTheTop;
+        return tab_settings.horizontal_tabs_position == WebView::HorizontalTabsPosition::Top ? TabLayoutChoice::AlongTheTop : TabLayoutChoice::AlongTheBottom;
     if (tab_settings.everything_in_sidebar)
         return TabLayoutChoice::InTheSidebar;
     return tab_settings.vertical_tabs_position == WebView::VerticalTabsPosition::Right ? TabLayoutChoice::DownTheRightSide : TabLayoutChoice::DownTheLeftSide;
@@ -638,9 +639,13 @@ void BrowserWindow::initialize_window_context_menu()
         m_tab_layout_actions->addAction(action);
         QObject::connect(action, &QAction::triggered, this, [choice] {
             auto tab_settings = Application::settings().tab_settings();
-            tab_settings.vertical_tabs_enabled = choice != TabLayoutChoice::AlongTheTop;
+            tab_settings.vertical_tabs_enabled = choice != TabLayoutChoice::AlongTheTop && choice != TabLayoutChoice::AlongTheBottom;
             tab_settings.everything_in_sidebar = choice == TabLayoutChoice::InTheSidebar;
-            if (choice == TabLayoutChoice::DownTheLeftSide)
+            if (choice == TabLayoutChoice::AlongTheTop)
+                tab_settings.horizontal_tabs_position = WebView::HorizontalTabsPosition::Top;
+            else if (choice == TabLayoutChoice::AlongTheBottom)
+                tab_settings.horizontal_tabs_position = WebView::HorizontalTabsPosition::Bottom;
+            else if (choice == TabLayoutChoice::DownTheLeftSide)
                 tab_settings.vertical_tabs_position = WebView::VerticalTabsPosition::Left;
             else if (choice == TabLayoutChoice::DownTheRightSide)
                 tab_settings.vertical_tabs_position = WebView::VerticalTabsPosition::Right;
@@ -648,6 +653,7 @@ void BrowserWindow::initialize_window_context_menu()
         });
     };
     add_tab_layout("Along the &Top", TabLayoutChoice::AlongTheTop);
+    add_tab_layout("Along the &Bottom", TabLayoutChoice::AlongTheBottom);
     add_tab_layout("Down the &Left Side", TabLayoutChoice::DownTheLeftSide);
     add_tab_layout("Down the &Right Side", TabLayoutChoice::DownTheRightSide);
     add_tab_layout("In the &Sidebar", TabLayoutChoice::InTheSidebar);
@@ -682,6 +688,7 @@ void BrowserWindow::update_tabs_display()
     m_tabs_container->set_vertical_tabs_expanded(m_sidebar_expanded);
     m_tabs_container->set_vertical_tabs_expand_on_hover(settings.vertical_tabs_expand_on_hover);
     m_tabs_container->set_vertical_tabs_position(position);
+    m_tabs_container->set_horizontal_tabs_position(settings.horizontal_tabs_position);
     m_tabs_container->set_everything_in_sidebar(settings.everything_in_sidebar);
 }
 
@@ -1059,9 +1066,12 @@ BrowserWindow& BrowserWindow::detach_tab_to_new_window(int index, QPoint global_
 
     // NB: A window that follows the pointer can't be maximized, so it takes the size this window has when restored.
     auto size = follows_pointer == DetachedWindowFollowsPointer::Yes && isMaximized() ? normalGeometry().size() : this->size();
+    // NB: The tab is under the pointer, near the window's top, or near its bottom when the tab strip is there.
+    auto const& tab_settings = Application::settings().tab_settings();
+    auto strip_at_bottom = !tab_settings.vertical_tabs_enabled && tab_settings.horizontal_tabs_position == WebView::HorizontalTabsPosition::Bottom;
     WindowConfiguration configuration {
         .x = Web::DevicePixels { global_position.x() - 160 },
-        .y = Web::DevicePixels { global_position.y() - 18 },
+        .y = Web::DevicePixels { global_position.y() - (strip_at_bottom ? size.height() - 18 : 18) },
         .width = Web::DevicePixels { size.width() },
         .height = Web::DevicePixels { size.height() },
         .maximized = follows_pointer == DetachedWindowFollowsPointer::No && isMaximized(),

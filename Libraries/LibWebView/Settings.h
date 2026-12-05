@@ -107,11 +107,19 @@ enum class VerticalTabsPosition : u8 {
     Right,
 };
 
+enum class HorizontalTabsPosition : u8 {
+    Top,
+    Bottom,
+};
+
 struct TabSettings {
     bool vertical_tabs_enabled { false };
     bool vertical_tabs_expanded { true };
     bool vertical_tabs_expand_on_hover { false };
     VerticalTabsPosition vertical_tabs_position { VerticalTabsPosition::Left };
+    // Without vertical tabs, the tab strip and the toolbar are above the page, or below it. At the bottom, the tab strip
+    // is along the bottom edge of the window, below the toolbar, and holds the window controls.
+    HorizontalTabsPosition horizontal_tabs_position { HorizontalTabsPosition::Top };
     // With vertical tabs, the open sidebar also holds the navigation buttons, the address field and the toolbar's other
     // buttons, and there is no toolbar row. The sidebar is then always on the left.
     bool everything_in_sidebar { false };

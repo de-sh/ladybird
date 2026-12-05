@@ -1475,7 +1475,7 @@ void BookmarksBarContainer::bind(Tab* tab)
         QObject::disconnect(m_tab, nullptr, this, nullptr);
         if (m_tab->is_loaded()) {
             m_tab->location_edit().removeEventFilter(this);
-            m_tab->view().set_bookmarks_bar_overlay_height(0);
+            m_tab->view().set_bookmarks_bar_overlay_height(0, false);
         }
     }
     m_tab = tab;
@@ -1604,10 +1604,17 @@ void BookmarksBarContainer::update_geometry()
         : full_height;
 
     // Clip the full-height toolbar as it slides down, keeping its buttons at their normal size throughout the reveal.
+    // Below the page, the bar slides up from the toolbar instead.
+    auto below_page = m_toolbar.is_below_page();
+    if (m_bar->property("belowPage").toBool() != below_page) {
+        m_bar->setProperty("belowPage", below_page);
+        m_bar->style()->unpolish(m_bar);
+        m_bar->style()->polish(m_bar);
+    }
     setFixedHeight(height);
     if (on_hover)
-        setGeometry(m_page_stack.x(), m_page_stack.y(), m_page_stack.width(), height);
-    m_bar->setGeometry(0, height - full_height, width(), full_height);
+        setGeometry(m_page_stack.x(), below_page ? m_page_stack.y() + m_page_stack.height() - height : m_page_stack.y(), m_page_stack.width(), height);
+    m_bar->setGeometry(0, below_page ? 0 : height - full_height, width(), full_height);
     set_view_overlay_height(on_hover && visible ? height : 0);
     setVisible(visible);
 
@@ -1629,7 +1636,7 @@ void BookmarksBarContainer::update_geometry()
 void BookmarksBarContainer::set_view_overlay_height(int height)
 {
     if (m_tab && m_tab->is_loaded())
-        m_tab->view().set_bookmarks_bar_overlay_height(height);
+        m_tab->view().set_bookmarks_bar_overlay_height(height, m_toolbar.is_below_page());
 }
 
 bool BookmarksBarContainer::event(QEvent* event)

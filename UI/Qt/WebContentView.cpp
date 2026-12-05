@@ -2040,13 +2040,14 @@ void WebContentView::hide_image_over_page()
 }
 #endif
 
-void WebContentView::set_bookmarks_bar_overlay_height([[maybe_unused]] int height)
+void WebContentView::set_bookmarks_bar_overlay_height([[maybe_unused]] int height, [[maybe_unused]] bool at_bottom)
 {
 #ifdef LADYBIRD_QT_USE_VULKAN_WINDOW
-    if (m_bookmarks_bar_overlay_height == height)
+    if (m_bookmarks_bar_overlay_height == height && m_bookmarks_bar_overlay_at_bottom == at_bottom)
         return;
 
     m_bookmarks_bar_overlay_height = height;
+    m_bookmarks_bar_overlay_at_bottom = at_bottom;
     update_vulkan_window_mask();
     schedule_repaint();
 #endif
