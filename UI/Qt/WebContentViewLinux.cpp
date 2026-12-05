@@ -993,10 +993,11 @@ struct WebContentView::VulkanWindowRenderer final : public QVulkanWindowRenderer
 
             auto left_width = clamp(qRound(m_view.m_vertical_tab_overlay_left * device_pixel_ratio), 0, target_size.width());
             auto right_width = clamp(qRound(m_view.m_vertical_tab_overlay_right * device_pixel_ratio), 0, target_size.width());
-            auto top_height = clamp(qRound(m_view.m_bookmarks_bar_overlay_height * device_pixel_ratio), 0, target_size.height());
+            auto bar_height = clamp(qRound(m_view.m_bookmarks_bar_overlay_height * device_pixel_ratio), 0, target_size.height());
+            auto bar_top = m_view.m_bookmarks_bar_overlay_at_bottom ? target_size.height() - bar_height : 0;
             punch_transparent_rect({ 0, 0, left_width, target_size.height() });
             punch_transparent_rect({ target_size.width() - right_width, 0, right_width, target_size.height() });
-            punch_transparent_rect({ 0, 0, target_size.width(), top_height });
+            punch_transparent_rect({ 0, bar_top, target_size.width(), bar_height });
         }
 
         vkCmdEndRenderPass(command_buffer);
@@ -1412,8 +1413,9 @@ void WebContentView::update_page_surface(PageSurfaceContent content)
         // NB: Hover-expanded chrome paints in the view over strips of the page, which the page surface would cover.
         auto left = qRound(m_vertical_tab_overlay_left * device_pixel_ratio());
         auto right = qRound(m_vertical_tab_overlay_right * device_pixel_ratio());
-        auto top = qRound(m_bookmarks_bar_overlay_height * device_pixel_ratio());
-        source = frame_rect.intersected({ left, top, view_size.width() - left - right, view_size.height() - top });
+        auto bar_height = qRound(m_bookmarks_bar_overlay_height * device_pixel_ratio());
+        auto top = m_bookmarks_bar_overlay_at_bottom ? 0 : bar_height;
+        source = frame_rect.intersected({ left, top, view_size.width() - left - right, view_size.height() - bar_height });
         // NB: Qt clips the view to the widgets it is in, such as while the page slides along with a toggling sidebar,
         //     but the compositor clips the page surface to nothing.
         auto shown = rect_shown_in_window();
@@ -1599,7 +1601,7 @@ void WebContentView::update_vulkan_window_mask()
         if (m_vertical_tab_overlay_right > 0)
             window_mask -= QRect { size.width() - m_vertical_tab_overlay_right, 0, m_vertical_tab_overlay_right, size.height() };
         if (m_bookmarks_bar_overlay_height > 0)
-            window_mask -= QRect { 0, 0, size.width(), m_bookmarks_bar_overlay_height };
+            window_mask -= QRect { 0, m_bookmarks_bar_overlay_at_bottom ? size.height() - m_bookmarks_bar_overlay_height : 0, size.width(), m_bookmarks_bar_overlay_height };
     }
 
     // QWindow interprets an empty mask as clearing the mask. Use a non-empty region outside the window to produce an

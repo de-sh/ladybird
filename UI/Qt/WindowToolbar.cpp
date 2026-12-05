@@ -784,6 +784,11 @@ public:
     }
 
     void set_suggestions_area(QWidget& suggestions_area) { m_suggestions_area = &suggestions_area; }
+    void set_suggestions_above(bool above)
+    {
+        m_suggestions_above = above;
+        update();
+    }
 
     void round_corners()
     {
@@ -828,14 +833,17 @@ private:
         auto radius = static_cast<qreal>(ChromeStyle::LOCATION_EDIT_CORNER_RADIUS);
         painter.drawRoundedRect(QRectF(rect()), radius, radius);
 #endif
-        if (m_suggestions_area)
-            painter.fillRect(QRect(FIELD_PANEL_DIVIDER_INSET, m_suggestions_area->y(), width() - (2 * FIELD_PANEL_DIVIDER_INSET), 1), Theme::panel().separator_soft);
+        if (m_suggestions_area) {
+            auto divider_y = m_suggestions_above ? m_suggestions_area->geometry().bottom() : m_suggestions_area->y();
+            painter.fillRect(QRect(FIELD_PANEL_DIVIDER_INSET, divider_y, width() - (2 * FIELD_PANEL_DIVIDER_INSET), 1), Theme::panel().separator_soft);
+        }
     }
 
     bool m_expanded { false };
     bool m_in_sidebar { false };
     QPointer<QWidget> m_shadow;
     QPointer<QWidget> m_suggestions_area;
+    bool m_suggestions_above { false };
 #if defined(USE_DIRECTX)
     FloatingSurfaceLayer* m_layer { nullptr };
 #endif
@@ -1456,7 +1464,7 @@ void WindowToolbar::lay_out_as_row()
     }
 
     host_field_in_panel();
-    layout()->setContentsMargins(0, 0, 0, TOOLBAR_BOTTOM_LINE_HEIGHT);
+    layout()->setContentsMargins(0, m_below_page ? TOOLBAR_BOTTOM_LINE_HEIGHT : 0, 0, m_below_page ? 0 : TOOLBAR_BOTTOM_LINE_HEIGHT);
 }
 
 // In the open sidebar, the address field takes the sidebar's width below its top row, which holds the navigation buttons.
@@ -1511,7 +1519,7 @@ QMargins WindowToolbar::field_margins_at_rest() const
 void WindowToolbar::host_field_in_panel()
 {
     m_location_edit_layout->setContentsMargins(field_margins_at_rest());
-    static_cast<QBoxLayout*>(m_field_panel->layout())->insertWidget(0, m_location_edit_container);
+    static_cast<QBoxLayout*>(m_field_panel->layout())->insertWidget(m_below_page ? -1 : 0, m_location_edit_container);
     m_location_edit_container->show();
     m_field_slot->show();
 
@@ -1529,20 +1537,30 @@ void WindowToolbar::create_field_panel()
     panel_layout->setContentsMargins(0, 0, 0, 0);
     panel_layout->setSpacing(0);
 
-    // The suggestions are below the line under the field.
+    // The suggestions are below the line under the field, or above the line over it when the toolbar is below the page.
     m_suggestions_area = new QWidget(m_field_panel);
     auto* suggestions_layout = new QVBoxLayout(m_suggestions_area);
-    auto vertical_padding = FIELD_PANEL_LIST_VERTICAL_PADDING;
-    auto horizontal_padding = FIELD_PANEL_LIST_HORIZONTAL_PADDING;
-    suggestions_layout->setContentsMargins(horizontal_padding, 1 + vertical_padding, horizontal_padding, vertical_padding);
     suggestions_layout->setSpacing(0);
     panel_layout->addWidget(m_suggestions_area);
     m_suggestions_area->hide();
     m_field_panel->set_suggestions_area(*m_suggestions_area);
+    place_suggestions_area();
 
     m_field_slot = new QWidget(m_toolbar);
     m_field_slot->setProperty(WINDOW_DRAG_REGION_PROPERTY, true);
     m_field_slot->hide();
+}
+
+void WindowToolbar::place_suggestions_area()
+{
+    auto vertical_padding = FIELD_PANEL_LIST_VERTICAL_PADDING;
+    auto horizontal_padding = FIELD_PANEL_LIST_HORIZONTAL_PADDING;
+    auto line_room = 1;
+    m_suggestions_area->layout()->setContentsMargins(horizontal_padding, (m_below_page ? 0 : line_room) + vertical_padding, horizontal_padding, (m_below_page ? line_room : 0) + vertical_padding);
+    auto* panel_layout = static_cast<QBoxLayout*>(m_field_panel->layout());
+    panel_layout->removeWidget(m_suggestions_area);
+    panel_layout->insertWidget(m_below_page ? 0 : -1, m_suggestions_area);
+    m_field_panel->set_suggestions_above(m_below_page);
 }
 
 // The field grows into the panel while it lists suggestions. Without any, it stays where it is.
@@ -1616,7 +1634,14 @@ void WindowToolbar::update_field_panel()
         position = field_rect.topLeft();
         auto wanted_width = m_arrangement == ToolbarArrangement::Sidebar ? FIELD_PANEL_WIDTH : FIELD_PANEL_MINIMUM_WIDTH;
         auto width = max(field_rect.width(), min(wanted_width, window.width() - position.x() - FIELD_PANEL_WINDOW_MARGIN));
-        size = QSize(width, min(m_field_panel->sizeHint().height(), window.height() - position.y()));
+        // NB: Below the page, the panel grows upward, and the field stays in its bottom row.
+        if (m_below_page) {
+            auto height = min(m_field_panel->sizeHint().height(), field_rect.bottom() + 1);
+            position.setY(field_rect.bottom() + 1 - height);
+            size = QSize(width, height);
+        } else {
+            size = QSize(width, min(m_field_panel->sizeHint().height(), window.height() - position.y()));
+        }
     }
     m_field_panel->setGeometry(QRect(position, size));
     m_field_panel->show();
@@ -1960,7 +1985,26 @@ void WindowToolbar::set_vertical_tabs_enabled(bool enabled)
     m_toolbar->layout()->invalidate();
 }
 
-// NB: The bar below the toolbar draws the line under both.
+void WindowToolbar::set_below_page(bool below_page)
+{
+    if (m_below_page == below_page)
+        return;
+    m_below_page = below_page;
+    setProperty("belowPage", below_page);
+    if (m_arrangement == ToolbarArrangement::Row)
+        layout()->setContentsMargins(0, below_page ? TOOLBAR_BOTTOM_LINE_HEIGHT : 0, 0, below_page ? 0 : TOOLBAR_BOTTOM_LINE_HEIGHT);
+    if (m_field_panel) {
+        place_suggestions_area();
+        static_cast<QBoxLayout*>(m_field_panel->layout())->removeWidget(m_location_edit_container);
+        host_field_in_panel();
+        update_field_panel();
+    }
+    style()->unpolish(this);
+    style()->polish(this);
+    update();
+}
+
+// NB: The bar beside the toolbar draws the line between both and the page.
 void WindowToolbar::set_bookmarks_bar_below(bool below)
 {
     if (property("bookmarksBarBelow").toBool() == below)

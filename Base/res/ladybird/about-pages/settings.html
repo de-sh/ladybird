@@ -104,6 +104,42 @@
                 flex-direction: row-reverse;
             }
 
+            /* At the bottom, the address bar is below the page, and the tabs hang below it along the window's edge. */
+            #tab-appearance:has(#horizontal-tabs-position > option[value="bottom"]:checked)
+                input[value="horizontal"]
+                + .horizontal-preview
+                > .preview-toolbar {
+                order: 2;
+                margin-top: auto;
+                border-bottom: 0;
+                border-top: 1px solid var(--separator);
+            }
+
+            #tab-appearance:has(#horizontal-tabs-position > option[value="bottom"]:checked)
+                input[value="horizontal"]
+                + .horizontal-preview
+                > .preview-strip {
+                order: 3;
+                align-items: flex-start;
+            }
+
+            #tab-appearance:has(#horizontal-tabs-position > option[value="bottom"]:checked)
+                input[value="horizontal"]
+                + .horizontal-preview
+                > .preview-strip
+                > i {
+                margin: 2px 0 0;
+            }
+
+            #tab-appearance:has(#horizontal-tabs-position > option[value="bottom"]:checked)
+                input[value="horizontal"]
+                + .horizontal-preview
+                > .preview-strip
+                > i.active {
+                margin: 0;
+                border-radius: 0 0 3px 3px;
+            }
+
             .inline-container > label {
                 max-width: 60ch;
                 margin-bottom: 0;
@@ -1087,7 +1123,7 @@
                                         <span class="preview-strip"><i class="active"></i><i></i><i></i></span>
                                         <span class="preview-toolbar"><i></i></span>
                                     </span>
-                                    <span class="tab-option-label">Tabs on top</span>
+                                    <span class="tab-option-label">Tabs in a strip</span>
                                 </label>
                                 <label class="tab-option choice-card">
                                     <input type="radio" name="tab-layout" value="vertical" />
@@ -1114,6 +1150,13 @@
                                 Expand vertical tabs on hover when collapsed
                             </label>
                             <input id="vertical-tabs-expand-on-hover" type="checkbox" switch />
+                        </div>
+                        <div class="card-group inline-container control-row hidden">
+                            <label for="horizontal-tabs-position">Tab strip position</label>
+                            <select id="horizontal-tabs-position">
+                                <option value="top">Top</option>
+                                <option value="bottom">Bottom</option>
+                            </select>
                         </div>
                         <div class="card-group inline-container control-row hidden">
                             <label for="vertical-tabs-position">Sidebar position</label>

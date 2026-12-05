@@ -251,10 +251,12 @@ void LadybirdButton::show_menu()
 
     setDown(true);
     animate_fill(PRESSED_FILL);
-    // The menu hangs from the tile's bottom left corner, a few points below it.
+    // The menu hangs from the tile's bottom left corner, a few points below it. In the bottom half of the window, such as
+    // on a tab strip along its bottom edge, the menu stands on the tile's top left corner instead.
     auto tile = tile_size(m_is_private);
-    auto tile_bottom_left = QPoint((width() - tile.width()) / 2, (height() + tile.height()) / 2 + 4);
-    menu->exec(mapToGlobal(tile_bottom_left));
+    auto in_bottom_half = mapTo(window(), rect().center()).y() > window()->height() / 2;
+    auto y = in_bottom_half ? ((height() - tile.height()) / 2) - 4 - menu->sizeHint().height() : ((height() + tile.height()) / 2) + 4;
+    menu->exec(mapToGlobal(QPoint((width() - tile.width()) / 2, y)));
     setDown(false);
     animate_fill(underMouse() ? HOVERED_FILL : 0);
 }

@@ -77,6 +77,9 @@ public:
     void update_window_control_icons();
     void set_vertical_tabs_enabled(bool);
     void set_bookmarks_bar_below(bool);
+    // Below the page, the toolbar's line is along its top, and the address field's suggestions open upward.
+    void set_below_page(bool);
+    bool is_below_page() const { return m_below_page; }
 
     ToolbarArrangement arrangement() const { return m_arrangement; }
     // The sidebar's own margin plus the given inset keeps the toolbar's contents clear of the sidebar's edges.
@@ -131,6 +134,7 @@ private:
     QWidget& field_slot();
     QMargins field_margins_at_rest() const;
     void host_field_in_panel();
+    void place_suggestions_area();
     bool field_panel_should_expand() const;
     void update_field_panel();
     void raise_field_panel();
@@ -153,6 +157,7 @@ private:
     QWidget* m_suggestions_area { nullptr };
     bool m_window_controls_visible { false };
     bool m_window_controls_on_left { false };
+    bool m_below_page { false };
     int m_sidebar_inset { 0 };
     int m_sidebar_footer_leading_room { 0 };
     qreal m_contents_opacity { 1 };

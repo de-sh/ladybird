@@ -366,17 +366,32 @@ static qreal horizontal_tab_padding_scale(QRectF const& rect, HorizontalTabEndRo
     return clamp((width - HORIZONTAL_TAB_MIN_WIDTH) / static_cast<qreal>(HORIZONTAL_TAB_PADDED_MIN_WIDTH - HORIZONTAL_TAB_MIN_WIDTH), 0.0, 1.0);
 }
 
-static QRectF horizontal_tab_card_shape_rect(QRectF const& rect, HorizontalTabEndRoom end_room = {})
+// Below the page, a horizontal tab is upside down: what is at the top of the tab is at its bottom.
+static QRectF mirror_within(QRectF const& rect, QRectF const& tab_rect, bool upside_down)
+{
+    if (!upside_down)
+        return rect;
+    return { rect.x(), tab_rect.top() + tab_rect.bottom() - rect.bottom(), rect.width(), rect.height() };
+}
+
+static QPainterPath mirror_within(QPainterPath const& path, QRectF const& body, bool upside_down)
+{
+    if (!upside_down)
+        return path;
+    return QTransform(1, 0, 0, -1, 0, 2 * body.center().y()).map(path);
+}
+
+static QRectF horizontal_tab_card_shape_rect(QRectF const& rect, HorizontalTabEndRoom end_room, bool upside_down)
 {
     auto inset = HORIZONTAL_TAB_CARD_SHAPE_HORIZONTAL_INSET * horizontal_tab_padding_scale(rect, end_room);
     auto left_inset = inset + end_room.left;
     auto right_inset = inset + end_room.right;
-    return rect.adjusted(left_inset, HORIZONTAL_TAB_CARD_SHAPE_TOP_INSET, -right_inset, -HORIZONTAL_TAB_CARD_SHAPE_BOTTOM_INSET);
+    return mirror_within(rect.adjusted(left_inset, HORIZONTAL_TAB_CARD_SHAPE_TOP_INSET, -right_inset, -HORIZONTAL_TAB_CARD_SHAPE_BOTTOM_INSET), rect, upside_down);
 }
 
 // The selected horizontal tab's outline, from the bottom of its left foot, over the top of its body, to the bottom of its
 // right foot. Filling it closes it along the bottom edge, where the tab meets the toolbar.
-static QPainterPath horizontal_selected_tab_path(QRectF const& body)
+static QPainterPath horizontal_selected_tab_path(QRectF const& body, bool upside_down)
 {
     auto top_radius = HORIZONTAL_SELECTED_TAB_RADIUS;
     auto flare = HORIZONTAL_TAB_FOOT_RADIUS;
@@ -392,11 +407,11 @@ static QPainterPath horizontal_selected_tab_path(QRectF const& body)
     path.arcTo(QRectF(right - (2 * top_radius), body.top(), 2 * top_radius, 2 * top_radius), 90, -90);
     path.lineTo(right, body.bottom() - flare);
     path.arcTo(QRectF(right, body.bottom() - (2 * flare), 2 * flare, 2 * flare), 180, 90);
-    return path;
+    return mirror_within(path, body, upside_down);
 }
 
 // The hovered horizontal tab's outline: the selected tab's body, with its rounded top corners but without its feet.
-static QPainterPath horizontal_hovered_tab_path(QRectF const& body)
+static QPainterPath horizontal_hovered_tab_path(QRectF const& body, bool upside_down)
 {
     auto top_radius = HORIZONTAL_SELECTED_TAB_RADIUS;
     auto left = body.left();
@@ -410,7 +425,7 @@ static QPainterPath horizontal_hovered_tab_path(QRectF const& body)
     path.arcTo(QRectF(right - (2 * top_radius), body.top(), 2 * top_radius, 2 * top_radius), 90, -90);
     path.lineTo(right, body.bottom());
     path.closeSubpath();
-    return path;
+    return mirror_within(path, body, upside_down);
 }
 
 // Whether a horizontal tab's favicon fits before its close button, where the button starts at the given place.
@@ -507,9 +522,10 @@ static int horizontal_tab_close_button_x_in_favicon_place(QRectF const& content_
 }
 
 // The selected horizontal tab's body: the whole width of the tab, from just below its top down to the toolbar.
-static QRectF horizontal_selected_tab_body_rect(QRectF const& tab_rect, HorizontalTabEndRoom end_room)
+static QRectF horizontal_selected_tab_body_rect(QRectF const& tab_rect, HorizontalTabEndRoom end_room, bool upside_down)
 {
-    return { tab_rect.left() + end_room.left, tab_rect.top() + HORIZONTAL_SELECTED_TAB_TOP_INSET, tab_rect.width() - end_room.left - end_room.right, tab_rect.height() - HORIZONTAL_SELECTED_TAB_TOP_INSET };
+    QRectF body { tab_rect.left() + end_room.left, tab_rect.top() + HORIZONTAL_SELECTED_TAB_TOP_INSET, tab_rect.width() - end_room.left - end_room.right, tab_rect.height() - HORIZONTAL_SELECTED_TAB_TOP_INSET };
+    return mirror_within(body, tab_rect, upside_down);
 }
 
 static QRect tab_card_shape_rect(QRect const& rect)
@@ -964,6 +980,16 @@ void TabBar::set_vertical_tabs_position(WebView::VerticalTabsPosition position)
     refresh_tab_layout();
 }
 
+void TabBar::set_below_page(bool below_page)
+{
+    if (m_below_page == below_page)
+        return;
+
+    m_below_page = below_page;
+    refresh_tab_layout();
+    update();
+}
+
 void TabBar::lock_tab_widths()
 {
     if (tab_layout() != TabLayout::Horizontal)
@@ -1226,7 +1252,8 @@ void TabBar::paintEvent(QPaintEvent*)
         // NB: The closing tab narrows from its end, which is rounded like the top corners of a tab. Its bottom reaches
         //     past the clip's rounded corners, as the selected tab joins the toolbar there.
         QPainterPath clip;
-        clip.addRoundedRect(QRectF(rect).adjusted(0, 0, 0, HORIZONTAL_SELECTED_TAB_RADIUS), HORIZONTAL_SELECTED_TAB_RADIUS, HORIZONTAL_SELECTED_TAB_RADIUS);
+        auto past_square_end = HORIZONTAL_SELECTED_TAB_RADIUS;
+        clip.addRoundedRect(QRectF(rect).adjusted(0, m_below_page ? -past_square_end : 0, 0, m_below_page ? 0 : past_square_end), HORIZONTAL_SELECTED_TAB_RADIUS, HORIZONTAL_SELECTED_TAB_RADIUS);
         painter.setClipPath(clip);
         // The closing tab fades out well before the gap it leaves closes, so none of it is seen cut short.
         painter.setOpacity(max(0.0, 1.0 - (m_layout_animation_progress / CLOSING_TAB_FADE_PORTION)));
@@ -1246,12 +1273,12 @@ void TabBar::paintEvent(QPaintEvent*)
             auto tab_rect = shifted_tab_rect(index);
             if (!tab_rect.isValid() || tab_rect.right() < 0 || tab_rect.left() > width())
                 return;
-            auto body_rect = horizontal_selected_tab_body_rect(QRectF(tab_rect), horizontal_tab_end_room(index));
+            auto body_rect = horizontal_selected_tab_body_rect(QRectF(tab_rect), horizontal_tab_end_room(index), m_below_page);
             if (body_rect.width() < 2 * HORIZONTAL_SELECTED_TAB_RADIUS)
                 return;
             painter.setBrush(horizontal_tab_hover_surface(Theme::chrome_palette(*this), hover_progress));
             painter.setPen(Qt::NoPen);
-            painter.drawPath(horizontal_hovered_tab_path(body_rect));
+            painter.drawPath(horizontal_hovered_tab_path(body_rect, m_below_page));
         };
         paint_hover_shape(m_hover_animation_tab_index);
         if (m_hovered_tab_index != m_hover_animation_tab_index)
@@ -1294,18 +1321,18 @@ void TabBar::paintEvent(QPaintEvent*)
         if (is_collapsed_vertical)
             shape_rect = collapsed_vertical_tab_shape_rect(QRectF(tab_rect));
         else if (!is_vertical)
-            shape_rect = horizontal_tab_card_shape_rect(QRectF(tab_rect), horizontal_tab_end_room(index));
+            shape_rect = horizontal_tab_card_shape_rect(QRectF(tab_rect), horizontal_tab_end_room(index), m_below_page);
         else
             shape_rect = tab_card_shape_rect(QRectF(tab_rect));
         QRectF horizontal_body_rect;
         if (!is_vertical)
-            horizontal_body_rect = horizontal_selected_tab_body_rect(QRectF(tab_rect), horizontal_tab_end_room(index));
+            horizontal_body_rect = horizontal_selected_tab_body_rect(QRectF(tab_rect), horizontal_tab_end_room(index), m_below_page);
         QPainterPath tab_path;
         // NB: A tab too narrow for the selected tab's rounded corners, such as one just opening, has no room for its shape.
         if (!is_vertical && selection > 0.0 && horizontal_body_rect.width() < 2 * HORIZONTAL_SELECTED_TAB_RADIUS)
             selection = 0.0;
         if (!is_vertical && selection > 0.0)
-            tab_path = horizontal_selected_tab_path(horizontal_body_rect);
+            tab_path = horizontal_selected_tab_path(horizontal_body_rect, m_below_page);
         auto vertical_tab_radius = is_collapsed_vertical ? COLLAPSED_VERTICAL_TAB_RADIUS : VERTICAL_TAB_RADIUS;
         if (is_vertical)
             tab_path.addRoundedRect(shape_rect, vertical_tab_radius, vertical_tab_radius);
@@ -2165,7 +2192,7 @@ QRect TabBar::animated_tab_rect(int index, QRect const& target) const
         return target;
 
     // NB: The start is where the tab was in the tab bar, before any scrolling.
-    auto from = start->translated(-m_scroll_offset, 0).adjusted(0, HORIZONTAL_TAB_TOP_INSET, 0, 0);
+    auto from = start->translated(-m_scroll_offset, 0).adjusted(0, m_below_page ? 0 : HORIZONTAL_TAB_TOP_INSET, 0, m_below_page ? -HORIZONTAL_TAB_TOP_INSET : 0);
     auto p = m_layout_animation_progress;
     auto mix = [p](int a, int b) { return qRound(a + ((b - a) * p)); };
     return { mix(from.left(), target.left()), mix(from.top(), target.top()), mix(from.width(), target.width()), mix(from.height(), target.height()) };
@@ -2273,7 +2300,7 @@ QRectF TabBar::horizontal_tab_contents_rect(int index, QRect const& tab_rect) co
 {
     // NB: A tab's contents keep their place as it is selected, while only its background grows around them.
     auto end_room = horizontal_tab_end_room(index);
-    auto card = horizontal_tab_card_shape_rect(QRectF(tab_rect), end_room);
+    auto card = horizontal_tab_card_shape_rect(QRectF(tab_rect), end_room, m_below_page);
     auto padding_scale = horizontal_tab_padding_scale(QRectF(tab_rect), end_room);
     return card.adjusted(HORIZONTAL_TAB_CONTENT_LEFT_PADDING * padding_scale, 0, -HORIZONTAL_TAB_CONTENT_RIGHT_PADDING * padding_scale, 0);
 }
@@ -2315,7 +2342,7 @@ QRect TabBar::tab_drag_card_rect(int index) const
     auto tab_rect = visual_tab_rect(index);
     switch (tab_layout()) {
     case TabLayout::Horizontal:
-        return horizontal_selected_tab_body_rect(QRectF(tab_rect), horizontal_tab_end_room(index)).toAlignedRect();
+        return horizontal_selected_tab_body_rect(QRectF(tab_rect), horizontal_tab_end_room(index), m_below_page).toAlignedRect();
     case TabLayout::VerticalCollapsed:
         return collapsed_vertical_tab_shape_rect(tab_rect);
     case TabLayout::VerticalExpanded:
@@ -2835,7 +2862,7 @@ bool TabBar::pinned_tabs_are_tiles() const
 QRect TabBar::visual_tab_rect(int index) const
 {
     if (tab_layout() == TabLayout::Horizontal)
-        return tabRect(index).translated(-m_scroll_offset, 0).adjusted(0, HORIZONTAL_TAB_TOP_INSET, 0, 0);
+        return tabRect(index).translated(-m_scroll_offset, 0).adjusted(0, m_below_page ? 0 : HORIZONTAL_TAB_TOP_INSET, 0, m_below_page ? -HORIZONTAL_TAB_TOP_INSET : 0);
 
     if (index < 0 || index >= count())
         return {};
@@ -2870,7 +2897,7 @@ int TabBar::tab_index_at(QPoint const& position) const
         // NB: The room for the selected tab's foot at either end of the strip is not part of the tab, so a press there
         //     drags the window, as one elsewhere on the empty strip does.
         if (index >= 0) {
-            auto body = horizontal_selected_tab_body_rect(QRectF(visual_tab_rect(index)), horizontal_tab_end_room(index));
+            auto body = horizontal_selected_tab_body_rect(QRectF(visual_tab_rect(index)), horizontal_tab_end_room(index), m_below_page);
             if (position.x() < body.left() || position.x() >= body.right())
                 return -1;
         }
@@ -3049,7 +3076,7 @@ void TabBar::update_tab_button_geometry()
         for (int index = 0; index < count(); ++index) {
             auto is_dragged = index == dragged_index;
             auto tab_rect = shifted_tab_rect(index);
-            auto shape_rect = horizontal_tab_card_shape_rect(QRectF(tab_rect), horizontal_tab_end_room(index));
+            auto shape_rect = horizontal_tab_card_shape_rect(QRectF(tab_rect), horizontal_tab_end_room(index), m_below_page);
             QWidget* left_button = tab_audio_button(index);
             prepare_button(left_button, TabBarButton::Placement::Tab);
             auto* microphone = microphone_indicator(index);
@@ -3342,6 +3369,7 @@ TabWidget::TabWidget(WebView::IsPrivate is_private, QWidget* parent)
     m_page_column = new QWidget(this);
     m_page_column->installEventFilter(this);
     m_toolbar_placeholder = new QWidget(m_page_column);
+    m_toolbar_placeholder->installEventFilter(this);
     m_page_column_layout = new QVBoxLayout(m_page_column);
     m_page_column_layout->setSpacing(0);
     m_page_column_layout->setContentsMargins(0, 0, 0, 0);
@@ -3446,6 +3474,15 @@ TabWidget::TabWidget(WebView::IsPrivate is_private, QWidget* parent)
     m_tab_bar_row->setAcceptDrops(true);
     m_tab_bar_row_layout = new QHBoxLayout(m_tab_bar_row);
     m_tab_bar_row->installEventFilter(this);
+    if constexpr (use_native_macos_window_controls()) {
+        // NB: The traffic lights stay at the top of the window. With the tab strip at the bottom, an empty title bar holds
+        //     them there, as tall as the strip that holds them otherwise.
+        m_title_bar = new QWidget(this);
+        m_title_bar->setObjectName("LadybirdTitleBar");
+        m_title_bar->setFixedHeight(HORIZONTAL_TAB_STRIP_HEIGHT);
+        m_title_bar->setProperty(WINDOW_DRAG_REGION_PROPERTY, true);
+        m_title_bar->hide();
+    }
     // NB: The tab bar is given a fixed width that fills the row whenever there are enough tabs, so the row's minimum
     //     width would be the window's current width. Keep it out of the window's minimum size, or the window could only
     //     be narrowed by the row's few spare pixels at each step of a resize. The tab bar is fitted to the new width,
@@ -3877,6 +3914,12 @@ bool TabWidget::toolbar_is_in_sidebar() const
     return true;
 }
 
+// With the tab strip at the bottom, the toolbar is below the page, and the strip is below the toolbar.
+bool TabWidget::tabs_are_below_page() const
+{
+    return !m_vertical_tabs_enabled && m_horizontal_tabs_position == WebView::HorizontalTabsPosition::Bottom;
+}
+
 void TabWidget::set_vertical_tabs_expanded(bool expanded)
 {
     if (m_vertical_tabs_collapse_pending && !expanded)
@@ -4260,6 +4303,15 @@ void TabWidget::set_vertical_tabs_position(WebView::VerticalTabsPosition positio
     rebuild_layout();
 }
 
+void TabWidget::set_horizontal_tabs_position(WebView::HorizontalTabsPosition position)
+{
+    if (m_horizontal_tabs_position == position)
+        return;
+
+    m_horizontal_tabs_position = position;
+    rebuild_layout();
+}
+
 bool TabWidget::event(QEvent* event)
 {
     // NB: The chrome's colors follow the color scheme as well as the palette, and a color scheme change can leave the
@@ -4413,7 +4465,7 @@ bool TabWidget::eventFilter(QObject* watched, QEvent* event)
     if (watched == m_vertical_tabs_content && event->type() == QEvent::Leave)
         defer_update_vertical_tabs_hover_expanded();
 
-    if ((watched == m_page_column || watched == m_vertical_tabs_content) && (event->type() == QEvent::Move || event->type() == QEvent::Resize))
+    if ((watched == m_page_column || watched == m_vertical_tabs_content || watched == m_toolbar_placeholder) && (event->type() == QEvent::Move || event->type() == QEvent::Resize))
         place_toolbar_over_page_column();
 
     // NB: Each step of a sidebar toggle lays out the sidebar itself, with the pictures of its buttons on top.
@@ -4722,12 +4774,14 @@ void TabWidget::rebuild_layout()
     clear_layout(*m_vertical_tabs_content_layout);
 
     m_tab_bar->set_vertical_tabs_position(m_vertical_tabs_position);
+    m_tab_bar->set_below_page(tabs_are_below_page());
     m_tab_bar->set_pinned_tabs_in_rows(m_vertical_tabs_hover_expanded && !m_vertical_tabs_expanded);
     m_tab_bar->set_tab_layout(current_tab_layout());
     if constexpr (!use_native_macos_window_controls())
         set_window_control_button_order(*m_window_controls, window_controls_are_on_left());
     m_vertical_tabs_expanded_width = clamp(m_vertical_tabs_expanded_width, minimum_vertical_tabs_expanded_width(), VERTICAL_TABS_MAX_EXPANDED_WIDTH);
     update_toolbar_window_controls_visibility();
+    m_toolbar->set_below_page(tabs_are_below_page());
     m_toolbar->set_arrangement(toolbar_is_in_sidebar() ? ToolbarArrangement::Sidebar : ToolbarArrangement::Row, window_controls_are_on_left(), SIDEBAR_CONTENT_INSET - vertical_tabs_side_margin(true));
 
     // Keep room for the All Tabs button while a picture stands in for it during a sidebar animation.
@@ -4783,8 +4837,13 @@ void TabWidget::rebuild_layout()
         rebuild_layout_for_horizontal_tabs();
         rebuild_page_column();
 
-        m_main_layout->addWidget(m_tab_bar_row);
+        if (tabs_are_below_page() && m_title_bar)
+            m_main_layout->addWidget(m_title_bar);
+        if (!tabs_are_below_page())
+            m_main_layout->addWidget(m_tab_bar_row);
         m_main_layout->addWidget(m_page_column, 1);
+        if (tabs_are_below_page())
+            m_main_layout->addWidget(m_tab_bar_row);
         m_page_column->show();
         m_vertical_tabs_content->hide();
     }
@@ -4816,7 +4875,9 @@ void TabWidget::rebuild_layout_for_horizontal_tabs()
     m_new_tab_button->setIconSize(QSize(HORIZONTAL_NEW_TAB_BUTTON_ICON_SIZE, HORIZONTAL_NEW_TAB_BUTTON_ICON_SIZE));
     m_new_tab_button->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
 
-    // NB: The tabs sit on the bottom of the strip, so the selected tab meets the toolbar however tall the strip is.
+    // NB: The tabs sit on the side of the strip next to the toolbar, so the selected tab meets the toolbar however tall the
+    //     strip is. That is its bottom, or its top when the strip is at the bottom of the window.
+    auto toward_toolbar = tabs_are_below_page() ? Qt::AlignTop : Qt::AlignBottom;
     // NB: The new tab button is placed by place_horizontal_new_tab_button(), as its gap is measured from the last tab
     //     rather than from that tab's room for its foot. The row leaves room for it after the tab bar.
     m_new_tab_button->setParent(m_tab_bar_row);
@@ -4826,21 +4887,23 @@ void TabWidget::rebuild_layout_for_horizontal_tabs()
     // on the other side. The all-tabs button follows it.
     // NB: The first tab's room for its foot takes part of the gap after the all-tabs button.
     m_ladybird_buttons->setParent(m_tab_bar_row);
-    // NB: The buttons sit at the bottom of the tab row, and the Ladybird button's tile is centered in the strip.
-    m_ladybird_button->set_tile_vertical_offset(HORIZONTAL_WINDOW_ITEM_CENTER - HORIZONTAL_TAB_TOP_INSET - (m_ladybird_button->sizeHint().height() / 2));
+    // NB: The buttons sit on the tab row's side next to the toolbar, and the Ladybird button's tile is centered in the
+    //     strip. At the bottom of the window, the strip is upside down.
+    auto tile_offset = HORIZONTAL_WINDOW_ITEM_CENTER - HORIZONTAL_TAB_TOP_INSET - (m_ladybird_button->sizeHint().height() / 2);
+    m_ladybird_button->set_tile_vertical_offset(tabs_are_below_page() ? -tile_offset : tile_offset);
     m_ladybird_buttons->show();
     auto add_ladybird_buttons = [&] {
-        m_tab_bar_row_layout->addWidget(m_ladybird_buttons, 0, Qt::AlignBottom);
+        m_tab_bar_row_layout->addWidget(m_ladybird_buttons, 0, toward_toolbar);
         m_tab_bar_row_layout->addSpacing(LADYBIRD_BUTTONS_TRAILING_GAP - HORIZONTAL_TAB_END_ROOM);
     };
     if (window_controls_on_left())
-        m_tab_bar_row_layout->addWidget(m_window_controls, 0, use_native_macos_window_controls() ? Qt::AlignVCenter : Qt::AlignBottom);
+        m_tab_bar_row_layout->addWidget(m_window_controls, 0, use_native_macos_window_controls() ? Qt::AlignVCenter : toward_toolbar);
     add_ladybird_buttons();
-    m_tab_bar_row_layout->addWidget(m_tab_bar, 0, Qt::AlignBottom);
+    m_tab_bar_row_layout->addWidget(m_tab_bar, 0, toward_toolbar);
     m_tab_bar_row_layout->addSpacing(new_tab_button_room);
     m_tab_bar_row_layout->addStretch(1);
     if (!window_controls_on_left())
-        m_tab_bar_row_layout->addWidget(m_window_controls, 0, Qt::AlignBottom);
+        m_tab_bar_row_layout->addWidget(m_window_controls, 0, toward_toolbar);
     place_horizontal_new_tab_button();
 }
 
@@ -4856,10 +4919,13 @@ void TabWidget::place_horizontal_new_tab_button()
     auto x = tab_bar_geometry.right() + 1 - HORIZONTAL_TAB_END_ROOM + HORIZONTAL_NEW_TAB_BUTTON_GAP + min(0, m_tab_bar->horizontal_tabs_end_offset());
     // NB: The buttons are centered on the tabs' cards, which the strip's line runs through.
     auto card_height = HORIZONTAL_TAB_HEIGHT - HORIZONTAL_TAB_TOP_INSET - HORIZONTAL_TAB_CARD_SHAPE_TOP_INSET - HORIZONTAL_TAB_CARD_SHAPE_BOTTOM_INSET;
-    auto nominal_top = tab_bar_geometry.top() + HORIZONTAL_TAB_TOP_INSET + HORIZONTAL_TAB_CARD_SHAPE_TOP_INSET
-        + ((card_height - HORIZONTAL_NEW_TAB_BUTTON_HIT_SIZE) / 2);
+    auto nominal_top = HORIZONTAL_TAB_TOP_INSET + HORIZONTAL_TAB_CARD_SHAPE_TOP_INSET + ((card_height - HORIZONTAL_NEW_TAB_BUTTON_HIT_SIZE) / 2);
+    // NB: Below the page, the tabs' cards are upside down.
+    if (tabs_are_below_page())
+        nominal_top = HORIZONTAL_TAB_HEIGHT - nominal_top - HORIZONTAL_NEW_TAB_BUTTON_HIT_SIZE;
+    nominal_top += tab_bar_geometry.top();
     // Let the button reach the top of the strip when the window has no resize frame.
-    auto hit_top = window()->contentsMargins().top() == 0 ? 0 : nominal_top;
+    auto hit_top = window()->contentsMargins().top() == 0 && !tabs_are_below_page() ? 0 : nominal_top;
     m_new_tab_button->setFixedHeight(HORIZONTAL_NEW_TAB_BUTTON_HIT_SIZE + nominal_top - hit_top);
     m_new_tab_button->move(x + ((HORIZONTAL_NEW_TAB_BUTTON_SIZE - m_new_tab_button->width()) / 2), hit_top);
     m_new_tab_button->raise();
@@ -5336,7 +5402,8 @@ void TabWidget::update_vertical_tabs_column_margins()
     }
 }
 
-// The toolbar heads the page column, except beside the collapsed sidebar, where it runs across the whole window.
+// The toolbar heads the page column, or ends it when the tab strip is at the bottom, except beside the collapsed sidebar,
+// where it runs across the whole window.
 // NB: The toolbar is never moved to another parent, as that would hide it for a frame and take focus from the address
 //     field. Instead, it is placed over a stand-in at the top of the page column.
 void TabWidget::rebuild_page_column()
@@ -5363,19 +5430,27 @@ void TabWidget::rebuild_page_column()
 
     m_toolbar_follows_page_column = true;
     m_toolbar_placeholder->setVisible(m_tab_bar_visible);
+    if (tabs_are_below_page()) {
+        add_page_to_page_column();
+        m_page_column_layout->addWidget(m_toolbar_placeholder);
+        return;
+    }
     m_page_column_layout->addWidget(m_toolbar_placeholder);
     add_page_to_page_column();
 }
 
 // The notification bars and then the bookmarks bar head the page, unless the bookmarks bar only shows over the page
-// while the pointer is near the toolbar. The tab performance monitor's row ends the column.
+// while the pointer is near the toolbar. The tab performance monitor's row ends the column. With the toolbar below the
+// page, the bookmarks bar comes after it instead, next to the toolbar.
 void TabWidget::add_page_to_page_column()
 {
     m_page_column_layout->addWidget(m_notification_bar_column);
-    if (!m_bookmarks_bar->shows_over_page())
+    if (!m_bookmarks_bar->shows_over_page() && !tabs_are_below_page())
         m_page_column_layout->addWidget(m_bookmarks_bar);
     m_page_column_layout->addWidget(m_stacked_widget, 1);
     m_page_column_layout->addWidget(&m_toolbar->performance_monitor_row());
+    if (!m_bookmarks_bar->shows_over_page() && tabs_are_below_page())
+        m_page_column_layout->addWidget(m_bookmarks_bar);
 }
 
 void TabWidget::update_bookmarks_bar_visibility()
@@ -5385,6 +5460,8 @@ void TabWidget::update_bookmarks_bar_visibility()
     auto index = m_page_column_layout->indexOf(m_bookmarks_bar);
     if (m_bookmarks_bar->shows_over_page() && index != -1)
         m_page_column_layout->removeWidget(m_bookmarks_bar);
+    else if (!m_bookmarks_bar->shows_over_page() && index == -1 && tabs_are_below_page())
+        m_page_column_layout->insertWidget(m_page_column_layout->indexOf(m_toolbar_placeholder), m_bookmarks_bar);
     else if (!m_bookmarks_bar->shows_over_page() && index == -1)
         m_page_column_layout->insertWidget(m_page_column_layout->indexOf(m_stacked_widget), m_bookmarks_bar);
 
@@ -5405,7 +5482,7 @@ void TabWidget::place_toolbar_over_page_column()
     // NB: The toolbar lies over the page rather than in a layout, so its stand-in keeps the window wide enough for it.
     m_toolbar_placeholder->setMinimumWidth(m_toolbar->minimumSizeHint().width());
 
-    auto position = m_page_column->mapTo(this, QPoint());
+    auto position = m_toolbar_placeholder->mapTo(this, QPoint());
     // NB: While the sidebar toggles, the page reaches past the window's edge, but the toolbar stays within the window.
     auto toolbar_width = min(m_page_column->width(), width() - position.x());
     m_toolbar->setGeometry(position.x(), position.y(), toolbar_width, m_toolbar_placeholder->height());
@@ -5655,6 +5732,8 @@ void TabWidget::update_tab_chrome_visibility()
     auto is_horizontal = tab_layout == TabLayout::Horizontal;
     auto show_top_row = m_tab_bar_visible && is_horizontal;
     m_tab_bar_row->setVisible(show_top_row);
+    if (m_title_bar)
+        m_title_bar->setVisible(show_top_row && tabs_are_below_page() && m_window_controls_visible);
     m_toolbar->setVisible(m_tab_bar_visible);
     m_toolbar_placeholder->setVisible(m_tab_bar_visible && m_toolbar_follows_page_column);
     m_vertical_tab_bar_column->setVisible(m_tab_bar_visible && !is_horizontal);
@@ -5663,6 +5742,7 @@ void TabWidget::update_tab_chrome_visibility()
 
     auto show_window_controls = m_window_controls_visible
         && m_tab_bar_visible
+        && !(m_title_bar && tabs_are_below_page())
         && (is_horizontal || (!use_native_macos_window_controls() && (vertical_tabs_hold_window_controls() || toolbar_is_in_sidebar())));
     if (m_window_controls_reveal) {
         // NB: Without a toolbar row or a tab strip, nothing holds the window controls, so they stay out of sight.

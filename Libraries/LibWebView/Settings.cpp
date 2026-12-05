@@ -63,6 +63,7 @@ static constexpr auto VERTICAL_TABS_EXPANDED_KEY = "verticalTabsExpanded"sv;
 static constexpr auto VERTICAL_TABS_EXPAND_ON_HOVER_KEY = "verticalTabsExpandOnHover"sv;
 static constexpr auto VERTICAL_TABS_POSITION_KEY = "verticalTabsPosition"sv;
 static constexpr auto VERTICAL_TABS_EXPANDED_WIDTH_KEY = "verticalTabsExpandedWidth"sv;
+static constexpr auto HORIZONTAL_TABS_POSITION_KEY = "horizontalTabsPosition"sv;
 static constexpr auto EVERYTHING_IN_SIDEBAR_KEY = "everythingInSidebar"sv;
 static constexpr auto DISCARD_HIDDEN_TABS_AFTER_MINUTES_KEY = "discardHiddenTabsAfterMinutes"sv;
 static constexpr auto TAB_PROCESSES_KEY = "tabProcesses"sv;
@@ -373,6 +374,26 @@ static constexpr Optional<VerticalTabsPosition> vertical_tabs_position_from_stri
         return VerticalTabsPosition::Left;
     if (position == "right"sv)
         return VerticalTabsPosition::Right;
+    return {};
+}
+
+static constexpr StringView horizontal_tabs_position_to_string(HorizontalTabsPosition position)
+{
+    switch (position) {
+    case HorizontalTabsPosition::Top:
+        return "top"sv;
+    case HorizontalTabsPosition::Bottom:
+        return "bottom"sv;
+    }
+    VERIFY_NOT_REACHED();
+}
+
+static constexpr Optional<HorizontalTabsPosition> horizontal_tabs_position_from_string(StringView position)
+{
+    if (position == "top"sv)
+        return HorizontalTabsPosition::Top;
+    if (position == "bottom"sv)
+        return HorizontalTabsPosition::Bottom;
     return {};
 }
 
@@ -902,6 +923,7 @@ JsonValue Settings::serialize_json() const
     tab_settings.set(VERTICAL_TABS_POSITION_KEY, vertical_tabs_position_to_string(m_tab_settings.vertical_tabs_position));
     if (m_tab_settings.vertical_tabs_expanded_width.has_value())
         tab_settings.set(VERTICAL_TABS_EXPANDED_WIDTH_KEY, *m_tab_settings.vertical_tabs_expanded_width);
+    tab_settings.set(HORIZONTAL_TABS_POSITION_KEY, horizontal_tabs_position_to_string(m_tab_settings.horizontal_tabs_position));
     tab_settings.set(EVERYTHING_IN_SIDEBAR_KEY, m_tab_settings.everything_in_sidebar);
     tab_settings.set(DISCARD_HIDDEN_TABS_AFTER_MINUTES_KEY, m_tab_settings.discard_hidden_tabs_after_minutes);
     tab_settings.set(TAB_PROCESSES_KEY, tab_processes_to_string(m_tab_settings.tab_processes));
@@ -1333,6 +1355,10 @@ TabSettings Settings::parse_tab_settings(JsonValue const& settings)
     }
     if (auto vertical_tabs_expanded_width = settings.as_object().get_integer<u16>(VERTICAL_TABS_EXPANDED_WIDTH_KEY); vertical_tabs_expanded_width.has_value())
         tab_settings.vertical_tabs_expanded_width = *vertical_tabs_expanded_width;
+    if (auto horizontal_tabs_position = settings.as_object().get_string(HORIZONTAL_TABS_POSITION_KEY); horizontal_tabs_position.has_value()) {
+        if (auto parsed_position = horizontal_tabs_position_from_string(*horizontal_tabs_position); parsed_position.has_value())
+            tab_settings.horizontal_tabs_position = *parsed_position;
+    }
     if (auto everything_in_sidebar = settings.as_object().get_bool(EVERYTHING_IN_SIDEBAR_KEY); everything_in_sidebar.has_value())
         tab_settings.everything_in_sidebar = *everything_in_sidebar;
     if (auto minutes = settings.as_object().get_integer<u32>(DISCARD_HIDDEN_TABS_AFTER_MINUTES_KEY); minutes.has_value())
